@@ -29,7 +29,7 @@
  *   for anything not configured (or not present on the entity).
  */
 
-const VERSION = "1.2.1";
+const VERSION = "1.2.2";
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const isNA = (s) => !s || s.state === "unavailable" || s.state === "unknown";
@@ -66,6 +66,15 @@ function aqFromPm25(v) {
 }
 
 class PurifierCard extends HTMLElement {
+  // Entity names/states/attributes and card config strings are untrusted text,
+  // not markup - everything interpolated into the template in _render() goes
+  // through this first (applied last, i.e. after any text reformatting like cap()).
+  static escapeHtml(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -212,15 +221,15 @@ class PurifierCard extends HTMLElement {
     const hass = this._hass, cfg = this._config;
     if (!hass || !cfg) return;
     const fan = hass.states[cfg.fan];
-    if (!fan) { this._root.innerHTML = `<div class="pcard err">Unknown entity: ${cfg.fan}</div>`; return; }
+    if (!fan) { this._root.innerHTML = `<div class="pcard err">Unknown entity: ${PurifierCard.escapeHtml(cfg.fan)}</div>`; return; }
 
     const fanNA = isNA(fan);
     const on = !fanNA && fan.state !== "off";
-    const name = cfg.name || fan.attributes.friendly_name || "Purifier";
+    const name = PurifierCard.escapeHtml(cfg.name || fan.attributes.friendly_name || "Purifier");
 
     const pm25s = this._s("pm25");
     const pm25 = pm25s && !isNA(pm25s) ? Number(pm25s.state) : null;
-    const pm25Unit = pm25s?.attributes?.unit_of_measurement || "µg/m³";
+    const pm25Unit = PurifierCard.escapeHtml(pm25s?.attributes?.unit_of_measurement || "µg/m³");
 
     const aqs = this._s("air_quality");
     const aqLabel = aqs && !isNA(aqs) ? String(aqs.state) : null;
@@ -230,11 +239,12 @@ class PurifierCard extends HTMLElement {
 
     const speedS = this._s("fan_speed");
     const speedText = speedS && !isNA(speedS)
-      ? `Speed ${speedS.state}${speedS.attributes.unit_of_measurement ? " " + speedS.attributes.unit_of_measurement : ""}`
+      ? `Speed ${PurifierCard.escapeHtml(speedS.state)}${speedS.attributes.unit_of_measurement ? " " + PurifierCard.escapeHtml(speedS.attributes.unit_of_measurement) : ""}`
       : null;
 
     const presetModes = fan.attributes.preset_modes || [];
     const presetMode = fan.attributes.preset_mode;
+    const presetModeDisplay = PurifierCard.escapeHtml(cap(presetMode || "—"));
     const canSetSpeed = !fanNA && on && !!(fan.attributes.supported_features & 1);
     const pct = this._pending[cfg.fan] ?? fan.attributes.percentage;
 
@@ -245,14 +255,15 @@ class PurifierCard extends HTMLElement {
     const replaceDue = replaceS && !isNA(replaceS) && replaceS.state === "on";
     const ageS = this._s("filter_age");
     const ageText = ageS && !isNA(ageS)
-      ? `${ageS.state}${ageS.attributes.unit_of_measurement ? " " + ageS.attributes.unit_of_measurement : ""}`
+      ? `${PurifierCard.escapeHtml(ageS.state)}${ageS.attributes.unit_of_measurement ? " " + PurifierCard.escapeHtml(ageS.attributes.unit_of_measurement) : ""}`
       : null;
 
     const devAgeS = this._s("device_age");
-    const devAgeText = devAgeS && !isNA(devAgeS) && devAgeS.state !== "unknown" ? devAgeS.state : null;
+    const devAgeText = devAgeS && !isNA(devAgeS) && devAgeS.state !== "unknown" ? PurifierCard.escapeHtml(devAgeS.state) : null;
 
     const updS = this._s("update");
     const updAvail = updS && !isNA(updS) && updS.state === "on";
+    const updLatest = PurifierCard.escapeHtml(updS?.attributes?.latest_version || "");
 
     const idS = this._s("identify");
 
@@ -262,7 +273,7 @@ class PurifierCard extends HTMLElement {
     const trackPath = arcPath(60, 60, 50, START, START + SWEEP);
     const valPath = arcPath(60, 60, 50, START, START + frac * SWEEP);
 
-    const subParts = [presetMode ? `Preset: ${cap(presetMode)}` : null, speedText].filter(Boolean);
+    const subParts = [presetMode ? `Preset: ${presetModeDisplay}` : null, speedText].filter(Boolean);
 
     let extraBody;
     if (this._extraErr) {
@@ -274,10 +285,10 @@ class PurifierCard extends HTMLElement {
     } else {
       extraBody = this._extraIds.map((eid) => {
         const s = hass.states[eid];
-        const label = cap(eid.split(".").slice(1).join(" "));
-        const val = s ? `${s.state}${s.attributes?.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""}`
+        const label = PurifierCard.escapeHtml(cap(eid.split(".").slice(1).join(" ")));
+        const val = s ? PurifierCard.escapeHtml(`${s.state}${s.attributes?.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""}`)
                       : "no state (disabled)";
-        return `<button class="mrow" data-act="more" data-entity="${eid}">
+        return `<button class="mrow" data-act="more" data-entity="${PurifierCard.escapeHtml(eid)}">
             <span class="mname">${label}</span><span class="mval">${val}</span>
           </button>`;
       }).join("");
@@ -300,7 +311,7 @@ class PurifierCard extends HTMLElement {
         </div>
 
         <div class="body">
-          <div class="gauge" data-act="more" data-entity="${cfg.pm25 || cfg.fan}">
+          <div class="gauge" data-act="more" data-entity="${PurifierCard.escapeHtml(cfg.pm25 || cfg.fan)}">
             <svg viewBox="0 0 120 120">
               <path class="track" d="${trackPath}"/>
               ${pm25 != null ? `<path class="val" d="${valPath}" style="stroke:${aq.color}"/>` : ""}
@@ -312,12 +323,12 @@ class PurifierCard extends HTMLElement {
           </div>
 
           <div class="stats">
-            ${aqText ? `<div class="aq" style="--c:${aq.color}" data-act="more" data-entity="${cfg.air_quality || cfg.pm25}">
-                 <span class="dot"></span>${cap(aqText)}
+            ${aqText ? `<div class="aq" style="--c:${aq.color}" data-act="more" data-entity="${PurifierCard.escapeHtml(cfg.air_quality || cfg.pm25)}">
+                 <span class="dot"></span>${PurifierCard.escapeHtml(cap(aqText))}
                </div>` : ""}
             <div class="chips">
               ${presetModes.length ? `<button class="chip ${presetModes.length > 1 ? "tappable" : ""}" data-act="preset">
-                   <ha-icon icon="mdi:autorenew"></ha-icon>${cap(presetMode || "—")}
+                   <ha-icon icon="mdi:autorenew"></ha-icon>${presetModeDisplay}
                  </button>` : ""}
               ${canSetSpeed
                 ? `<span class="chip stepper">
@@ -338,13 +349,13 @@ class PurifierCard extends HTMLElement {
 
         <div class="foot">
           ${ageText || replaceDue ? `
-            <button class="frow ${replaceDue ? "warn" : ""}" data-act="more" data-entity="${cfg.replace_filter || cfg.filter_age}">
+            <button class="frow ${replaceDue ? "warn" : ""}" data-act="more" data-entity="${PurifierCard.escapeHtml(cfg.replace_filter || cfg.filter_age)}">
               <ha-icon icon="${replaceDue ? "mdi:air-filter" : "mdi:air-filter"}"></ha-icon>
               <span>${replaceDue ? "Replace filter" : `Filter ${ageText}`}</span>
             </button>` : ""}
           ${devAgeText ? `<span class="frow static"><ha-icon icon="mdi:calendar-clock"></ha-icon><span>${devAgeText}</span></span>` : ""}
           <span class="spacer"></span>
-          ${updAvail ? `<button class="iconbtn warn" data-act="update" title="Install firmware update ${updS.attributes.latest_version || ""}">
+          ${updAvail ? `<button class="iconbtn warn" data-act="update" title="Install firmware update ${updLatest}">
                <ha-icon icon="mdi:package-down"></ha-icon>
              </button>` : ""}
           ${idS ? `<button class="iconbtn" data-act="identify" title="Identify"><ha-icon icon="mdi:crosshairs-gps"></ha-icon></button>` : ""}
