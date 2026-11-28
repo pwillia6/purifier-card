@@ -29,7 +29,7 @@
  *   for anything not configured (or not present on the entity).
  */
 
-const VERSION = "1.2.2";
+const VERSION = "1.2.3";
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const isNA = (s) => !s || s.state === "unavailable" || s.state === "unknown";
@@ -277,7 +277,7 @@ class PurifierCard extends HTMLElement {
 
     let extraBody;
     if (this._extraErr) {
-      extraBody = `<div class="mnote">${this._extraErr}</div>`;
+      extraBody = `<div class="mnote">${PurifierCard.escapeHtml(this._extraErr)}</div>`;
     } else if (this._extraIds === null) {
       extraBody = `<div class="mnote">Loading…</div>`;
     } else if (!this._extraIds.length) {
